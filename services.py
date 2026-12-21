@@ -1,4 +1,5 @@
 import os
+from hashlib import sha256
 import posixpath
 import re
 import time
@@ -99,8 +100,8 @@ def buscar_audio_no_asterisk(recording_file: str) -> str:
     if not filename:
         raise FileNotFoundError(f"Caminho de gravação inválido: {recording_file}")
 
-    os.makedirs(LOCAL_DIR, exist_ok=True)
-    local_path = os.path.join(LOCAL_DIR, filename)
+    local_path = _get_recording_cache_path(remote_path)
+    os.makedirs(os.path.dirname(local_path), exist_ok=True)
 
     print(f"[SFTP] Pasta local: {os.path.abspath(LOCAL_DIR)}", flush=True)
     print(f"[SFTP] Caminho local: {os.path.abspath(local_path)}", flush=True)
@@ -281,3 +282,10 @@ def salvar_resultado_atendimento(atendente: str, pas: int, cod_atendimento: int,
         "transcricao": os.path.abspath(arquivo_transcricao),
         "nota_atendimento": os.path.abspath(arquivo_nota),
     }
+
+
+def _get_recording_cache_path(remote_path: str) -> str:
+    normalized_path = posixpath.normpath(remote_path.strip().replace("\\", "/"))
+    source_identity = f"{ASTERISK_HOST}:{ASTERISK_PORT}:{normalized_path}"
+    directory_name = sha256(source_identity.encode("utf-8")).hexdigest()
+    return os.path.join(LOCAL_DIR, directory_name, posixpath.basename(normalized_path))

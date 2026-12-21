@@ -1,9 +1,14 @@
 from datetime import datetime
+import mimetypes
+import os
+import posixpath
+import secrets
 from threading import Lock
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, HTTPException
+from fastapi import BackgroundTasks, Header, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from agno.os import AgentOS
 
@@ -25,6 +30,8 @@ app.add_middleware(
 
 jobs = {}
 jobs_lock = Lock()
+RECORDING_ROOT = "/var/spool/asterisk/monitor"
+PLAYBACK_API_KEY = os.getenv("PLAYBACK_API_KEY")
 
 
 class ChamadaRequest(BaseModel):
@@ -150,3 +157,31 @@ def api_status_gerar_nota(job_id: str):
         raise HTTPException(status_code=404, detail="Job não encontrado.")
 
     return job
+
+
+@app.get("/api/gravacoes/stream")
+def stream_recording(recording_file: str, x_playback_key: str | None = Header(default=None)):
+    if not PLAYBACK_API_KEY:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Reprodução de gravações não configurada.")
+
+    if not x_playback_key or not secrets.compare_digest(x_playback_key, PLAYBACK_API_KEY):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Chave de reprodução inválida.")
+
+    remote_path = posixpath.normpath(recording_file.strip().replace("\\", "/"))
+    if not remote_path.startswith(f"{RECORDING_ROOT}/"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Caminho de gravação inválido.")
+
+    if not remote_path.lower().endswith((".wav", ".mp3", ".ogg", ".gsm")):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Formato de áudio não permitido.")
+
+    try:
+        local_path = services.buscar_audio_no_asterisk(remote_path)
+    except FileNotFoundError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    except PermissionError as error:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(error)) from error
+    except Exception as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Não foi possível obter a gravação no Asterisk.") from error
+
+    media_type = mimetypes.guess_type(local_path)[0] or "audio/wav"
+    return FileResponse(local_path, media_type=media_type, filename=os.path.basename(local_path))

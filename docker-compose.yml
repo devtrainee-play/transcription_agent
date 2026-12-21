@@ -26,6 +26,7 @@ services:
       ASTERISK_PORT: 22
       ASTERISK_USER: gravacoes
       ASTERISK_PASSWORD: 3tKe9&Km
+      PLAYBACK_API_KEY: ${PLAYBACK_API_KEY}
       GEMINI_BACKEND: vertex
       GEMINI_TEXT_MODEL: gemini-2.5-flash
       GCP_PROJECT_ID: playlist-web-radio-runner
